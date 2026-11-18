@@ -31,10 +31,10 @@ CORE_LIBRARY := $(BUILD_DIR)/libmsp-core.a
 WEB_SOURCES := web_main.cpp $(wildcard src/controller/*.cpp src/repository/*.cpp) \
                src/service/auth_service.cpp src/service/local_signature_service.cpp
 WEB_OBJECTS := $(patsubst %.cpp,$(BUILD_DIR)/%.o,$(WEB_SOURCES))
-TEST_OBJECTS := $(BUILD_DIR)/tests/service_tests.o $(BUILD_DIR)/tests/web_tests.o
+TEST_OBJECTS := $(BUILD_DIR)/tests/service_tests.o
 DEPS := $(CORE_OBJECTS:.o=.d) $(WEB_OBJECTS:.o=.d) $(BUILD_DIR)/main.d $(TEST_OBJECTS:.o=.d)
 
-.PHONY: all build web run test test-web clean help msp-cli msp-web
+.PHONY: all build web run test test-web test-workflow clean help msp-cli msp-web
 all: build
 build: $(TARGET)
 web msp-web: $(BUILD_DIR)/msp-web
@@ -65,18 +65,22 @@ $(BUILD_DIR)/service-tests: $(BUILD_DIR)/tests/service_tests.o \
     $(BUILD_DIR)/src/repository/user_repository.o $(CORE_LIBRARY)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-$(BUILD_DIR)/web-tests: $(BUILD_DIR)/tests/web_tests.o
-	$(CXX) $(LDFLAGS) -o $@ $^ -pthread
-
-test-web: $(BUILD_DIR)/msp-web $(BUILD_DIR)/service-tests $(BUILD_DIR)/web-tests
+test-web: $(BUILD_DIR)/msp-web $(BUILD_DIR)/service-tests $(TARGET)
 	./$(BUILD_DIR)/service-tests
-	sh tests/run_web_tests.sh ./$(BUILD_DIR)/msp-web ./$(BUILD_DIR)/web-tests
+	python3 tests/web_tests.py ./$(BUILD_DIR)/msp-web ./$(TARGET)
+
+test-workflow:
+	python3 tests/workflow_tests.py
 
 run: $(TARGET)
 	./$(TARGET) --help
 
-test: $(TARGET)
-	sh tests/run_tests.sh ./$(TARGET)
+$(BUILD_DIR)/cms-mutate: tests/cms_mutate.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CORE_CXXFLAGS) $(LDFLAGS) -o $@ $< -lcrypto
+
+test: $(TARGET) $(BUILD_DIR)/cms-mutate
+	sh tests/run_tests.sh ./$(TARGET) ./$(BUILD_DIR)/cms-mutate
 
 clean:
 	rm -rf $(BUILD_DIR)
@@ -86,6 +90,7 @@ help:
 	  'make build  - compile the application' \
 		  'make web    - compile the local HTTP interface (C++11)' \
 	  'make test-web - test services and HTTP routes' \
+		  'make test-workflow - test independent signed decisions' \
 	  'make run    - show the application usage' \
 		  'make test   - run the end-to-end challenge scenarios' \
 	  'make clean  - remove generated build files'

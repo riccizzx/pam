@@ -19,7 +19,7 @@ Verification checks:
 - SHA-256 certificate pins from an external trust file.
 
 The certificates remain self-signed because this is a prototype. The generated
-`<agreement>.trust` file therefore acts as the out-of-band trust anchor. In a
+`<agreement>.trust` file is a candidate trust record, not an independently authenticated trust anchor. In a
 production PKI this should be replaced by normal X.509 chain/policy/revocation
 validation against a trusted CA or another protected trust-store mechanism.
 
@@ -55,7 +55,7 @@ untrusted agreement package when it is being used as a real trust anchor.
 Verify a stored agreement again:
 
 ```sh
-./build/pam verify build/agreement.p7s
+./build/pam verify build/agreement.p7s --trust /caminho/confiavel/agreement.p7s.trust
 ```
 
 Simulate an operator refusing to sign. Exit status `2` means no agreement, and
@@ -130,9 +130,9 @@ third_party/cpp-httplib/            # header fixado em v0.56.0, licença e orige
 tests/
 ├── run_tests.sh                    # cenários originais preservados
 ├── service_tests.cpp
-├── web_tests.cpp
-├── run_web_tests.sh
-└── browser_smoke.py                # teste opcional em navegador real
+├── web_tests.py
+├── workflow_tests.py
+└── cms_mutate.cpp
 .vscode/c_cpp_properties.json       # includes e compilador do IntelliSense
 main.cpp                           # CLI existente
 web_main.cpp                       # composição dos objetos e listen local
@@ -214,9 +214,8 @@ Browser: formulário multipart/form-data, campo pdf e cookie de sessão
   → SignatureController: sessão válida, um arquivo, limite de 10 MiB
   → LocalSignatureService: cabeçalho %PDF-x.y e marcador %%EOF
       → operador da conta (criado na primeira assinatura)
-      → dois operadores automáticos de demonstração
   → SignatureService::signPdf: define participantes e pins de confiança
-  → Agreement: política MSP-POLICY/1 + PDF, unanimidade dos três operadores
+  → Agreement: política MSP-POLICY/1 + PDF, com um único operador
   → MultiSignature → LibCryptoSEC/OpenSSL: assinaturas CMS/PKCS#7
   → Agreement::verifyPackage: verifica assinaturas, política e pins
   → LocalSignatureService: guarda pacote e trust da conta em memória
@@ -244,33 +243,16 @@ resolvida pela sessão, sem aceitar identificadores de outro usuário.
 ### Testes
 
 ```sh
-make test       # os cinco cenários originais do CLI
+make test       # cenários do CLI, confiança e adulteração de CMS
 make test-web   # services reais + servidor e cliente HTTP locais
+make test-workflow # decisões independentes, requer OpenSSL e Python 3
 ```
 
-O teste HTTP inicia e encerra seu próprio servidor e exige a porta 8080 livre.
-Os testes verificam cadastro, senha incorreta, salt/hash, expiração e revogação
-de sessões, escape HTML, isolamento por conta, PDF inválido/vazio/incompleto,
-limites de upload, assinatura real, pins adulterados, downloads e logout.
-`make test-web` não exige Python, curl nem navegador.
-
-O teste opcional `tests/browser_smoke.py` usa Chromium real para verificar
-cadastro, login, assinatura, downloads e logout pelos formulários HTML.
-Execute-o no host contra uma instância descartável do servidor em
-`http://127.0.0.1:8080` (iniciada com o comando Docker acima). Ele cria uma
-conta temporária; encerrar o servidor depois do teste elimina esse estado.
-Playwright é apenas uma ferramenta opcional de teste, sem dependência para
-compilar ou executar a aplicação C++:
-
-```sh
-python3 -m venv /tmp/msp-browser-tests
-/tmp/msp-browser-tests/bin/pip install playwright
-/tmp/msp-browser-tests/bin/python -m playwright install chromium
-/tmp/msp-browser-tests/bin/python tests/browser_smoke.py
-```
-
-Se já houver Chromium instalado, pode-se omitir a instalação do navegador e
-passar `--chromium /caminho/para/chromium` ao script.
+O teste HTTP inicia e encerra seu próprio servidor, exige a porta 8080 livre e
+usa Python 3. Os testes verificam login, logout, isolamento de contas, assinatura
+web com um operador e verificação com confiança explícita. O teste do CLI inclui
+adulteração do conteúdo e da política, substituição de pacote e remoção ou
+duplicação de registros `SignerInfo`.
 
 ### Erro 403 nos formulários e includes no VS Code
 
@@ -313,15 +295,60 @@ ter acesso aos headers compatíveis disponíveis no container.
 - O upload passa apenas por validação básica do envelope PDF; não há parser
   completo nem análise de malware. Somente o último resultado de cada conta
   é conservado. Baixe o par de arquivos antes de solicitar nova assinatura.
-- O servidor controla os três assinantes; os dois coassinantes automáticos
-  não representam consentimento de pessoas independentes. Seus certificados
-  são recriados por operação; a identidade da conta é reutilizada durante a
-  execução. O resultado é CMS com política MSP, não PAdES nem PDF com selo visual.
-- O verificador CLI conserva os três IDs fixos da demonstração CLI. Pacotes
-  web usam `user-…`, `operator-2` e `operator-3`, são verificados no service ao
-  serem produzidos e não são entradas para esse comando CLI de demonstração.
-  Uma futura interface de verificação deverá receber participantes e pins
-  esperados de uma fonte confiável, como faz `Agreement::verifyPackage`.
+- No fluxo web, somente o operador da conta assina. A chave é controlada pelo
+  servidor; não existe consentimento independente de outras pessoas. O pacote
+  é CMS com política MSP, não PAdES nem PDF com selo visual.
+- O verificador CLI exige `--trust` e aceita os IDs ordenados e pins fornecidos
+  nesse arquivo, inclusive para pacotes web. O arquivo deve ser autenticado
+  independentemente; obtê-lo do mesmo remetente que o pacote não estabelece
+  a identidade do assinante.
 
 Referências das dependências: [cpp-httplib](https://github.com/yhirose/cpp-httplib/tree/v0.56.0)
 e [RAND_bytes no OpenSSL 1.0.2](https://docs.openssl.org/1.0.2/man3/RAND_bytes/).
+
+## Reproducible local dependency build
+
+For an isolated compatibility environment, `scripts/bootstrap_legacy.sh` builds
+OpenSSL 1.0.2k, libp11 0.4.7 and a pinned LibCryptoSEC revision under
+`build/legacy` without system installation. It requires a C/C++ toolchain,
+`curl`, `git`, `sha256sum` and network access. The obsolete cryptographic
+libraries are only for reproducing this prototype, not for production use.
+The script prints the exact Make command when it finishes. Alternatively, use
+`MSP_LEGACY_PREFIX=/absolute/path` to choose another empty prefix.
+
+## Independently signed offline decisions
+
+`tools/agreement_workflow.py` is a separate proof-of-concept workflow. It stores
+an immutable PDF hash, a random agreement ID and an ordered participant/pin
+policy in a persistent directory. Each participant receives a copy, verifies the
+PDF and policy, and signs an approval or rejection with their **own** certificate
+and private key. The coordinator verifies each attached CMS receipt before
+storing it. A rejection prevents completion; all pinned participants must
+approve. These separate receipts are not the legacy combined `.p7s` format.
+
+Create `trusted-pins` in the `MSP-TRUST/1` format with independently verified
+SHA-256 certificate fingerprints, one `participant-id=HEX` line per person.
+Protect and distribute this file through an independently authenticated channel.
+
+```sh
+python3 tools/agreement_workflow.py init agreement --pdf document/test.pdf --trust trusted-pins
+# Send a copy of agreement and the trusted pin list to Alice. She must review
+# document.pdf and manifest.json and authenticate the pin list before signing.
+python3 tools/agreement_workflow.py sign agreement --trust trusted-pins \
+  --signer alice --decision approve --cert alice.crt --key alice.key --out alice.p7s
+# Alice sends only the receipt; her private key remains with her.
+python3 tools/agreement_workflow.py submit agreement --trust trusted-pins alice.p7s
+python3 tools/agreement_workflow.py verify agreement --trust trusted-pins
+make test-workflow
+```
+
+Repeat for each participant. `verify` returns 0 only for a complete agreement,
+2 for pending or rejected, and 1 on invalid input. This is a local file-based
+workflow with no web invitations, email authentication, certificate revocation,
+secure transport, trusted timestamp, audit service or production key custody.
+A valid receipt proves that the pinned key signed the decision and context; it
+does not by itself prove that a person reviewed the document. Verifiers must
+obtain expected pins independently, protect the agreement directory and track
+agreement IDs in the consuming application to prevent replay of a complete
+agreement. This POSIX workflow uses file locks and atomic hard links; use it on
+a filesystem that supports them.

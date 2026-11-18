@@ -108,7 +108,7 @@ Criar o acordo:
 Verificar novamente o pacote e os fingerprints confiados:
 
 ```sh
-./build/pam verify build/agreement.p7s
+./build/pam verify build/agreement.p7s --trust /caminho/confiavel/agreement.p7s.trust
 ```
 
 Simular a recusa de um operador:

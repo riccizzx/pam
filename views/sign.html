@@ -13,12 +13,12 @@
 <section class="card"><form action="/sign" method="post" enctype="multipart/form-data">
 <label for="pdf">Documento PDF</label><input id="pdf" name="pdf" type="file" accept="application/pdf,.pdf" aria-describedby="pdf-help" required>
 <p id="pdf-help">O servidor verifica o tamanho, o cabeçalho e o marcador final do PDF. O nome do arquivo não determina seu conteúdo.</p>
-<p>Ao continuar, seu operador e dois operadores de demonstração assinarão automaticamente.</p>
+<p>Ao continuar, somente o operador da sua conta assinará. A chave é controlada pelo servidor.</p>
 <button type="submit">Solicitar assinatura</button></form></section>
 <section class="card"><h2>Último resultado</h2><p>Após uma assinatura bem-sucedida, baixe os dois arquivos. Uma nova assinatura substitui o resultado anterior desta conta.</p>
 <div class="downloads"><a href="/sign/package">Baixar pacote .p7s</a><a href="/sign/trust">Baixar confiança .trust</a></div>
 <p>O resultado é um pacote CMS/PKCS#7 contendo a política e o PDF; não é uma assinatura visual ou PAdES no PDF original.</p></section>
 <aside>Guarde o arquivo de confiança e distribua-o por um canal independente do pacote, quando usado para verificar a identidade dos assinantes.</aside></main>
-<footer>HTTP local · Dados temporários em memória · CMS com três assinantes</footer>
+<footer>HTTP local · Dados temporários em memória · CMS com um assinante</footer>
 </body>
 </html>

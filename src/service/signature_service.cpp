@@ -103,13 +103,13 @@ std::string trustPathFor(const std::string& packagePath){
 
 }
 
-std::vector<std::string> readTrustFile(
-    FileHandle& fileHandler, // get file and read into ByteArray type - see libcryptosec documentation for ByteArray class
-    const std::string& packagePath,
-    const std::vector<std::string>& expectedIds
+bool containsId(const std::vector<std::string>& ids, const std::string& wanted);
+
+void readTrustFile(
+    FileHandle& fileHandler, const char* trustPath,
+    std::vector<std::string>& expectedIds, std::vector<std::string>& fingerprints
 ){
-    const std::string trustPath = trustPathFor(packagePath);
-    ByteArray data = fileHandler.read_file(trustPath.c_str());
+    ByteArray data = fileHandler.read_file(trustPath);
     
     const std::string text(
         reinterpret_cast<const char*>(data.getDataPointer()),
@@ -124,26 +124,25 @@ std::vector<std::string> readTrustFile(
         throw std::runtime_error("invalid trust store header");
     }
 
-    std::vector<std::string> fingerprints;
-    
-    for (size_t i = 0; i < expectedIds.size(); ++i) {
-        if (!std::getline(in, line)) {
-            throw std::runtime_error("trust store is incomplete");
+    while (std::getline(in, line)) {
+        const std::string::size_type separator = line.find('=');
+        if (separator == std::string::npos || separator == 0 ||
+            line.size() - separator - 1 != 64 ||
+            line.find_first_not_of("0123456789ABCDEFabcdef", separator + 1) != std::string::npos) {
+            throw std::runtime_error("invalid trust store entry");
         }
-
-        const std::string prefix = expectedIds[i] + "=";
-        
-        if (line.compare(0, prefix.size(), prefix) != 0 || line.size() == prefix.size()) {
-            throw std::runtime_error("trust store identity does not match expected operator");
+        const std::string id = line.substr(0, separator);
+        if (id.find('\r') != std::string::npos || containsId(expectedIds, id)) {
+            throw std::runtime_error("invalid or duplicated trust store identity");
         }
-        fingerprints.push_back(line.substr(prefix.size()));
+        expectedIds.push_back(id);
+        std::string pin = line.substr(separator + 1);
+        for (size_t i = 0; i < pin.size(); ++i) {
+            if (pin[i] >= 'a' && pin[i] <= 'f') pin[i] -= 'a' - 'A';
+        }
+        fingerprints.push_back(pin);
     }
-
-    if (std::getline(in, line) && !line.empty()) {
-        throw std::runtime_error("trust store contains unexpected identities");
-    }
-
-    return fingerprints;
+    if (expectedIds.empty()) throw std::runtime_error("trust store is empty");
 }
 
 bool containsId(const std::vector<std::string>& ids, const std::string& wanted){
@@ -281,7 +280,7 @@ const {
 
 }
 
-bool SignatureService::verifyFile(const char* packagePath) const {
+bool SignatureService::verifyFile(const char* packagePath, const char* trustPath) const {
     FileHandle files;
     ByteArray encoded = files.read_file(packagePath);
     
@@ -291,8 +290,9 @@ bool SignatureService::verifyFile(const char* packagePath) const {
         throw std::invalid_argument("file is not a PKCS#7 SignedData package");
     }
     
-    const std::vector<std::string> ids = demoIds();
-    const std::vector<std::string> pins = readTrustFile(files, packagePath, ids);
+    std::vector<std::string> ids;
+    std::vector<std::string> pins;
+    readTrustFile(files, trustPath, ids, pins);
     
     return Agreement::verifyPackage(*static_cast<Pkcs7SignedData*>(package.get()), ids, pins);
 

@@ -1,5 +1,6 @@
 
 #include <iostream>
+#include <libcryptosec/exception/LibCryptoSecException.h>
 #include "httplib.h"
 #include "include/controller/auth_controller.hpp"
 #include "include/controller/signature_controller.hpp"
@@ -34,6 +35,10 @@ int main(int argc, char** argv) {
                   << "Demo: accounts, sessions, keys and results exist only in memory.\n" << std::flush;
         return server.listen_after_bind() ? 0 : 1;
     } 
+    catch (const LibCryptoSecException& error) {
+        std::cerr << "Could not start MSP web: " << error.getMessage() << "\n";
+        return 1;
+    }
     catch (const std::exception& error) {
         std::cerr << "Could not start MSP web: " << error.what() << "\n";
         return 1;

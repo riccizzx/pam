@@ -28,7 +28,9 @@ public:
         const std::string& rejectedId = "") const;
     SignatureResult signFile(const char* inputPath, const char* outputPath,
         const std::string& rejectedId = "") const;
-    bool verifyFile(const char* packagePath) const;
+    // The verifier chooses a separately authenticated trust file. Its ordered
+    // entries define both the expected policy and the pinned certificates.
+    bool verifyFile(const char* packagePath, const char* trustPath) const;
 };
 
 } // namespace service
